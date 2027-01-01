@@ -155,7 +155,69 @@ function Planner({ plan, onSave }) {
 }
 
 function Mentor() {
+  const [user, setUser] = useState(null)
+  const [email, setEmail] = useState('')
+  const [pass, setPass] = useState('')
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    if (!supabase) return
+    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null))
+    const { data } = supabase.auth.onAuthStateChange((_e, session) => setUser(session?.user ?? null))
+    return () => data.subscription.unsubscribe()
+  }, [])
+  const login = async () => {
+    if (!supabase) return setMsg('Supabase key नहीं जुड़ी है।')
+    setMsg('जाँच हो रही है…')
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: pass })
+    setMsg(error ? 'Login नहीं हुआ: ' + error.message : '')
+    setPass('')
+  }
+  if (user) return <>
+    <button className="alt" onClick={() => supabase.auth.signOut()}>Logout ({user.email})</button>
+    <Board />
+  </>
+  return (
+    <section className="card">
+      <h2>मेंटर login</h2>
+      <label>Email<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
+      <label>Password<input type="password" value={pass} onChange={e => setPass(e.target.value)} onKeyDown={e => e.key === 'Enter' && login()} /></label>
+      <button className="wide" onClick={login}>Login</button>
+      {msg && <p role="status">{msg}</p>}
+    </section>
+  )
+}
+
+function MyRank({ name }) {
   const [rows, setRows] = useState([])
+  const [msg, setMsg] = useState('')
+  useEffect(() => { setRows([]); setMsg('') }, [name])
+  const show = async () => {
+    if (!supabase) return setMsg('अभी online जुड़ाव नहीं है।')
+    if (!name.trim()) return setMsg('पहले ऊपर अपना नाम लिखें।')
+    setMsg('लोड हो रहा है…')
+    const { data, error } = await supabase.rpc('vdo_my_rank', { p_name: name })
+    if (error) return setMsg('रैंक लोड नहीं हुई: ' + error.message)
+    setRows(data); setMsg(data.length ? '' : 'इस नाम से अभी कोई रिज़ल्ट नहीं है।')
+  }
+  const label = r => r.topic_id === 'all' ? 'कुल रैंक'
+    : `${SUBJECTS.flatMap(s => s.topics).find(t => t.id === r.topic_id)?.name || r.topic_id} (${r.test_id})`
+  return (
+    <section className="card">
+      <div className="row between"><h2>मेरे नंबर और रैंक</h2><button onClick={show}>देखें</button></div>
+      {msg && <p role="status">{msg}</p>}
+      {rows.map(r => (
+        <div className="result" key={r.topic_id + r.test_id}>
+          <div><b>{label(r)}</b><br /><small>नंबर {r.score}/{r.total}</small></div>
+          <b className="clock">{r.rank}/{r.players}</b>
+        </div>
+      ))}
+    </section>
+  )
+}
+
+function Board() {
+  const [rows, setRows] = useState([])
+  const [diary, setDiary] = useState([])
   const [q, setQ] = useState('')
   const [msg, setMsg] = useState('')
   const refresh = async () => {
@@ -163,7 +225,10 @@ function Mentor() {
     setMsg('लोड हो रहा है…')
     const { data, error } = await supabase.from('test_results').select('*').order('created_at', { ascending: false }).limit(500)
     if (error) return setMsg('रिज़ल्ट लोड नहीं हुए: ' + error.message)
-    setRows(data); setMsg(data.length ? '' : 'अभी कोई रिज़ल्ट नहीं है।')
+    setRows(data); setMsg(data.length ? '' : 'अभी कोई रिज़ल्ट नहीं है। अगर होने चाहिए, तो जाँचें कि आपने मेंटर वाले email से login किया है।')
+    const plans = await supabase.from('planner_logs').select('*').order('date_key', { ascending: false }).limit(200)
+    if (plans.error) return setMsg('Diary लोड नहीं हुई: ' + plans.error.message)
+    setDiary(plans.data)
   }
   useEffect(() => { refresh() }, [])
   const topicName = id => SUBJECTS.flatMap(s => s.topics).find(t => t.id === id)?.name || id
@@ -177,6 +242,13 @@ function Mentor() {
           <div><b>{r.student_name}</b><br />{topicName(r.topic_id)} ({r.test_id})<br />
             <small>{new Date(r.created_at).toLocaleString('hi-IN')}, सही {r.correct_count}, गलत {r.wrong_count}</small></div>
           <b className="clock">{r.score}/{r.total_questions}</b>
+        </div>
+      ))}
+      <h2>प्लानर diary</h2>
+      {diary.filter(d => (d.student_name || '').toLowerCase().includes(q.toLowerCase())).map(d => (
+        <div className="result" key={d.student_name + d.date_key}>
+          <div><b>{d.student_name}, {d.date_key}</b><br />{d.status}<br />
+            <small>टारगेट: {d.target_note}<br />दिन: {d.achieved_note}<br />गलती: {d.mistake_note}</small></div>
         </div>
       ))}
     </section>
@@ -226,9 +298,7 @@ export default function App() {
     clearTimeout(timers.current[date])
     timers.current[date] = setTimeout(async () => {
       try {
-        const { error } = await supabase.from('planner_logs').upsert(
-          { student_name: who, date_key: date, ...entry, updated_at: new Date().toISOString() },
-          { onConflict: 'student_name,date_key' })
+        const { error } = await supabase.rpc('vdo_save_plan', { p_row: { student_name: who, date_key: date, ...entry } })
         setSync(error ? 'Sync failed' : 'Planner synced')
       } catch { setSync('Sync failed') }
     }, 800)
@@ -266,6 +336,7 @@ export default function App() {
             <Bar p={overall} />
             <small>परीक्षा: {EXAM_META.questions} प्रश्न, {EXAM_META.marks} अंक, {EXAM_META.minutes} मिनट, नेगेटिव {EXAM_META.negative}</small>
           </section>
+          <MyRank name={st.name} />
           <div className="subjects">
             {SUBJECTS.map(s => (
               <button key={s.id} className="card subject" onClick={() => setSid(s.id)}>
