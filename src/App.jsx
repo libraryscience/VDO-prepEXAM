@@ -320,7 +320,7 @@ main{padding:14px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 button,.btn{font:inherit;min-height:42px;padding:6px 14px;border:0;border-radius:8px;background:#ffb000;color:#1a1f36;cursor:pointer;text-decoration:none;display:inline-block}
 .alt{background:#e3e7f6}.on{background:#ffb000}.danger{background:#fbe3e1;color:#9c2218}.wide{width:100%}
 button:disabled{opacity:.45}:focus-visible{outline:3px solid #2457c5;outline-offset:2px}
-input,select,textarea{font:inherit;width:100%;padding:8px;border:1px solid #b9c0dc;border-radius:8px;background:#fff;color:inherit}
+input,select,textarea{font:inherit;width:100%;padding:8px;border:1px solid #b9c0dc;border-radius:8px;background:#fff;color:#1a1f36}
 label{display:block;margin-block:8px;min-width:0}
 .card{background:#fff;border:1px solid #d9def0;border-radius:12px;padding:14px;text-align:left}
 .hero{border-left:6px solid #ffb000}
