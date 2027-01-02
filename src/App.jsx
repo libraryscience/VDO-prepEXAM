@@ -24,7 +24,7 @@ function embedUrl(url) {
 const topicsOf = (s, st) => s.topics.filter(t => !st.removed.includes(t.id))
 // प्रश्नों वाले टेस्ट
 const MCQ = { 'geography-5': [{ id: 'mcq-soil', mcq: true, total: 108, durationMinutes: 90 }] }
-const testsOf = (id, st) => [...(st.tests[id] || DEFAULT_TESTS), ...(MCQ[id] || [])]
+const testsOf = (id, st) => [...(st.tests[id] || []).filter(t => !t.id.startsWith('test-')), ...(MCQ[id] || [])]
 const RUN_KEY = 'vdo_mcq_soil'
 const readRun = () => { try { return JSON.parse(localStorage.getItem(RUN_KEY)) } catch { return null } }
 
