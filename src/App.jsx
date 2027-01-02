@@ -22,7 +22,11 @@ function embedUrl(url) {
   return id ? `https://drive.google.com/file/d/${id}/preview` : null
 }
 const topicsOf = (s, st) => s.topics.filter(t => !st.removed.includes(t.id))
-const testsOf = (id, st) => st.tests[id] || DEFAULT_TESTS
+// प्रश्नों वाले टेस्ट
+const MCQ = { 'geography-5': [{ id: 'mcq-soil', mcq: true, total: 108, durationMinutes: 90 }] }
+const testsOf = (id, st) => [...(st.tests[id] || DEFAULT_TESTS), ...(MCQ[id] || [])]
+const RUN_KEY = 'vdo_mcq_soil'
+const readRun = () => { try { return JSON.parse(localStorage.getItem(RUN_KEY)) } catch { return null } }
 
 // प्रश्न-वेटेड प्रोग्रेस: केवल टेस्ट से, PDF का वेटेज 0
 function progress(topics, st) {
@@ -88,6 +92,83 @@ function TestCard({ test, n, result, edit, onConfig, onRemove, onSubmit }) {
       {result && <p className="score">स्कोर: <b>{result.score}</b> / {result.total}</p>}
       {msg && <p role="alert">{msg}</p>}
       {edit && onRemove && <button className="danger" onClick={onRemove}>कस्टम टेस्ट हटाएँ</button>}
+    </div>
+  )
+}
+
+function McqTest({ test, result, onSubmit }) {
+  const [data, setData] = useState(null)
+  const [run, setRun] = useState(readRun)
+  const [done, setDone] = useState(null)
+  const [i, setI] = useState(0)
+  const [now, setNow] = useState(Date.now())
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    import('./soilTest.js').then(m => setData(m.default)).catch(() => setErr('प्रश्न लोड नहीं हुए। इंटरनेट जोड़कर पेज reload करें।'))
+  }, [])
+  const store = r => {
+    setRun(r)
+    try { r ? localStorage.setItem(RUN_KEY, JSON.stringify(r)) : localStorage.removeItem(RUN_KEY) } catch {}
+  }
+  const finish = () => {
+    let c = 0, w = 0
+    Object.entries(run.ans).forEach(([n, a]) => { data.key[n] === a ? c++ : w++ })
+    setDone(run.ans); store(null)
+    onSubmit(c, w, Math.round((c - w / 3) * 100) / 100)
+  }
+  useEffect(() => {
+    if (!run) return
+    const id = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(id)
+  }, [!!run])
+  useEffect(() => { if (run && data && now >= run.end) finish() }, [now, data])
+
+  const left = run ? Math.max(0, Math.round((run.end - now) / 1000)) : test.durationMinutes * 60
+  const count = run ? Object.keys(run.ans).length : 0
+  return (
+    <div className="card">
+      <div className="row between">
+        <h3>मृदा एवं मृदा संरक्षण — {test.total} प्रश्न</h3>
+        <b className="clock">{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</b>
+      </div>
+      {err && <p role="alert">{err}</p>}
+      {result && !run && <p className="score">स्कोर: <b>{result.score}</b> / {result.total} (सही {result.correct}, गलत {result.wrong})</p>}
+      {!run && <button className="wide" disabled={!data} onClick={() => { setDone(null); setI(0); setNow(Date.now()); store({ end: Date.now() + test.durationMinutes * 60000, ans: {} }) }}>
+        {!data ? 'लोड हो रहा है…' : result ? 'दोबारा टेस्ट दें' : 'टेस्ट शुरू करें'}</button>}
+      {run && data && <>
+        <img className="q" src={data.images[i]} alt={`प्रश्न ${i + 1}`} />
+        <div className="opts">
+          {['A', 'B', 'C', 'D'].map(o => <button key={o} className={run.ans[i] === o ? 'on' : 'alt'} aria-pressed={run.ans[i] === o}
+            onClick={() => {
+              const ans = { ...run.ans }
+              ans[i] === o ? delete ans[i] : ans[i] = o
+              store({ ...run, ans })
+            }}>{o}</button>)}
+        </div>
+        <div className="row between">
+          <button className="alt" disabled={!i} onClick={() => setI(i - 1)}>पिछला</button>
+          <small>{i + 1}/{test.total}, हल किए {count}</small>
+          <button className="alt" disabled={i === test.total - 1} onClick={() => setI(i + 1)}>अगला</button>
+        </div>
+        <div className="palette">
+          {data.images.map((_, n) => <button key={n} className={(run.ans[n] ? 'on' : 'alt') + (n === i ? ' cur' : '')} onClick={() => setI(n)}>{n + 1}</button>)}
+        </div>
+        <button className="wide" onClick={() => {
+          const el = document.getElementById('confirm')
+          el.hidden = false
+        }}>टेस्ट जमा करें</button>
+        <div id="confirm" hidden>
+          <p>{test.total - count} प्रश्न बाकी हैं। पक्का जमा करें?</p>
+          <button className="danger wide" onClick={finish}>हाँ, जमा करें</button>
+        </div>
+      </>}
+      {done && data && <details>
+        <summary>उत्तर देखें</summary>
+        {data.images.map((src, n) => <div key={n}>
+          <img className="q" loading="lazy" src={src} alt={`प्रश्न ${n + 1}`} />
+          <p style={{ color: done[n] === data.key[n] ? '#1d7a4f' : '#c0362c' }}>आपका: {done[n] || 'छोड़ा'}, सही: {data.key[n]}</p>
+        </div>)}
+      </details>}
     </div>
   )
 }
@@ -279,7 +360,7 @@ export default function App() {
   const subject = SUBJECTS.find(s => s.id === sid)
   const topic = subject?.topics.find(t => t.id === tid)
 
-  const setTests = (id, list) => setSt(s => ({ ...s, tests: { ...s.tests, [id]: list } }))
+  const setTests = (id, list) => setSt(s => ({ ...s, tests: { ...s.tests, [id]: list.filter(t => !t.mcq) } }))
 
   const submit = async (test, correct, wrong, score) => {
     setSt(s => ({ ...s, results: { ...s.results, [`${tid}/${test.id}`]: { correct, wrong, score, total: test.total } } }))
@@ -366,7 +447,9 @@ export default function App() {
           <button className="alt" onClick={() => setTid(null)}>{subject.name}</button>
           <h2>{topic.name}</h2>
           <Pdf key={tid} url={st.pdf[tid] ?? DEFAULT_PDF_LINKS[tid] ?? ''} edit={edit} onChange={u => patch({ pdf: { ...st.pdf, [tid]: u } })} />
-          {testsOf(tid, st).map((x, i, list) => (
+          {testsOf(tid, st).map((x, i, list) => x.mcq ? (
+            <McqTest key={x.id} test={x} result={st.results[`${tid}/${x.id}`]} onSubmit={(a, b, s) => submit(x, a, b, s)} />
+          ) : (
             <TestCard key={`${tid}/${x.id}`} test={x} n={i + 1} edit={edit}
               result={st.results[`${tid}/${x.id}`]}
               onConfig={p => setTests(tid, list.map(t => t.id === x.id ? { ...t, ...p } : t))}
@@ -399,6 +482,10 @@ label{display:block;margin-block:8px;min-width:0}
 .subject small{display:block}
 .bar{height:10px;background:#e3e7f6;border-radius:9px;overflow:hidden;margin:8px 0 4px}.bar i{display:block;height:100%;background:#1d7a4f}
 .topic{flex-wrap:nowrap;margin:0}.topic .card{flex:1;display:flex;justify-content:space-between;gap:8px}
+img.q{display:block;width:100%;background:#fff;margin-block:8px}
+.opts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.palette{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:4px;max-height:180px;overflow:auto;margin-block:8px}
+.palette button{padding:0;min-height:36px}.palette .cur{outline:3px solid #1f2a6b;outline-offset:-3px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
 .clock{font-size:1.4rem;font-variant-numeric:tabular-nums}.score{font-size:1.15rem}
 iframe{width:100%;border:0;margin-top:8px}
